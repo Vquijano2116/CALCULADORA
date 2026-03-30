@@ -23,6 +23,11 @@ class CalculatorViewModel: ViewModel() {
     fun manageClickButtons(valueButton: String) {
         if (valueButton.isEmpty()) return
 
+        if (contentResult.size == 1 && contentResult[0] == "Error" && valueButton != "AC") {
+            contentResult.clear()
+            contentResult.add("0")
+        }
+
         when (valueButton) {
             "AC" -> {
                 contentResult.clear()
@@ -102,7 +107,93 @@ class CalculatorViewModel: ViewModel() {
     }
 
     fun calculateResult() {
-        //To make
+        if (contentResult.isEmpty()) return
+
+        val last = contentResult.last()
+        if (isOperator(last) || last.endsWith(".")) {
+            contentResult.removeAt(contentResult.size - 1)
+        }
+
+
+        var tempList = contentResult.toMutableList()
+
+
+        var i = 0
+        while (i < tempList.size) {
+            val token = tempList[i]
+            if (token == "x" || token == "÷" || token == "%") {
+                val num1 = tempList[i - 1]
+                val num2 = tempList[i + 1]
+
+                val res = when (token) {
+                    "x" -> multiply(num1, num2)
+                    "÷" -> divide(num1, num2)
+                    "%" -> { // Operación módulo básica
+                        val n1 = num1.toDoubleOrNull() ?: 0.0
+                        val n2 = num2.toDoubleOrNull() ?: 0.0
+                        (n1 % n2).toString()
+                    }
+                    else -> "0"
+                }
+
+
+                if (res == "Error") {
+                    contentResult.clear()
+                    contentResult.add("Error")
+                    isCalculated = true
+                    showContent()
+                    return
+                }
+
+
+                tempList[i - 1] = res
+                tempList.removeAt(i)
+                tempList.removeAt(i)
+            } else {
+                i++
+            }
+        }
+
+
+        i = 0
+        while (i < tempList.size) {
+            val token = tempList[i]
+            if (token == "+" || token == "-") {
+                val num1 = tempList[i - 1]
+                val num2 = tempList[i + 1]
+
+                val res = when (token) {
+                    "+" -> add(num1, num2)
+                    "-" -> subtract(num1, num2)
+                    else -> "0"
+                }
+
+                tempList[i - 1] = res
+                tempList.removeAt(i)
+                tempList.removeAt(i)
+            } else {
+                i++
+            }
+        }
+
+
+        var finalAnswer = tempList.first()
+
+
+        if (finalAnswer.endsWith(".0")) {
+            finalAnswer = finalAnswer.removeSuffix(".0")
+        }
+
+
+        val operacionHistorial = contentResult.joinToString("") + "=" + finalAnswer
+
+        com.utp.ioscalculator.history.HistoryRepository.addOperation(operacionHistorial)
+
+
+        contentResult.clear()
+        contentResult.add(finalAnswer)
+        isCalculated = true
+        showContent()
     }
 
     fun add(num1: String?, num2: String?): String {
@@ -129,7 +220,7 @@ class CalculatorViewModel: ViewModel() {
         return if (n2 != 0.0) {
             model.divide(n1, n2).toString()
         } else {
-            "Sin definir"
+            "Error"
         }
     }
 }

@@ -22,7 +22,7 @@ fun AppNavigation() {
         }
 
         composable("history") {
-            HistoryView()
+            HistoryView(navController = navController)
         }
     }
 }
