@@ -2,39 +2,61 @@ package com.utp.ioscalculator.calculator
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
+import com.utp.ioscalculator.history.HistoryManager
 
+/**
+ * CalculatorViewModel: Gestiona el estado de la calculadora y la lógica de interacción.
+ * Actúa como intermediario entre la vista (CalculatorView) y el modelo (CalculatorModel).
+ */
 class CalculatorViewModel: ViewModel() {
 
+    // Instancia del modelo para realizar cálculos.
     private val model = CalculatorModel()
+    
+    // Estado que contiene el texto principal que se muestra en pantalla (números y operadores).
     val result = mutableStateOf("0")
+    
+    // Estado que guarda la expresión completa después de calcular (ej. "4 - 4 = 0").
+    val expression = mutableStateOf("")
+    
+    // Lista mutable que almacena los componentes de la operación actual (números y operadores por separado).
     var contentResult = mutableListOf("0")
+    
+    // Bandera para saber si el resultado actual es producto de un cálculo finalizado.
     private var isCalculated = false
 
+    /**
+     * Actualiza el valor de 'result' uniendo todos los elementos de 'contentResult'.
+     * Esto permite mostrar "1 + 1" en tiempo real.
+     */
     fun showContent() {
-        result.value = if (contentResult.isNotEmpty()) {
-            contentResult.joinToString("").replace(".", ",")
-        } else {
-            "0"
+        if (contentResult.isEmpty()) {
+            result.value = "0"
+            return
         }
+        // Une los elementos con espacios y reemplaza puntos por comas para el formato visual.
+        result.value = contentResult.joinToString(" ").replace(".", ",")
     }
 
+    /**
+     * Verifica si un string es uno de los operadores básicos.
+     */
     private fun isOperator(s: String): Boolean = s == "÷" || s == "x" || s == "-" || s == "+" || s == "%"
 
+    /**
+     * Función principal que procesa el clic de cualquier botón de la calculadora.
+     */
     fun manageClickButtons(valueButton: String) {
         if (valueButton.isEmpty()) return
 
-        if (contentResult.size == 1 && contentResult[0] == "Error" && valueButton != "AC") {
-            contentResult.clear()
-            contentResult.add("0")
-        }
-
         when (valueButton) {
-            "AC" -> {
+            "AC" -> { // Reinicia todo
                 contentResult.clear()
                 contentResult.add("0")
+                expression.value = ""
                 isCalculated = false
             }
-            "⁺/₋" -> {
+            "⁺/₋" -> { // Cambia el signo del último número ingresado
                 val lastIndex = contentResult.size - 1
                 if (lastIndex >= 0) {
                     val last = contentResult[lastIndex]
@@ -48,21 +70,29 @@ class CalculatorViewModel: ViewModel() {
                 }
                 isCalculated = false
             }
-            "%","÷", "x", "-", "+" -> {
+            "%","÷", "x", "-", "+" -> { // Gestión de operadores
+                if (isCalculated) {
+                    // Si ya se calculó, usa el resultado como base para la nueva operación.
+                    val currentResult = result.value.replace(",", ".")
+                    contentResult.clear()
+                    contentResult.add(currentResult)
+                    isCalculated = false
+                }
                 val last = contentResult.lastOrNull()
                 if (last != null) {
                     if (isOperator(last)) {
+                        // Reemplaza el operador si ya había uno al final.
                         contentResult[contentResult.size - 1] = valueButton
                     } else {
+                        // Añade el nuevo operador.
                         contentResult.add(valueButton)
                     }
                 }
-                isCalculated = false
             }
-            "=" -> {
+            "=" -> { // Ejecuta el cálculo final
                 calculateResult()
             }
-            "," -> {
+            "," -> { // Gestión de decimales
                 if (isCalculated) {
                     contentResult.clear()
                     contentResult.add("0.")
@@ -83,16 +113,19 @@ class CalculatorViewModel: ViewModel() {
                     }
                 }
             }
-            else -> { // Digits
+            else -> { // Gestión de dígitos (0-9)
                 if (isCalculated) {
+                    // Si se acaba de calcular, borra y empieza un número nuevo.
                     contentResult.clear()
                     contentResult.add(valueButton)
                     isCalculated = false
                 } else {
                     val lastIndex = contentResult.size - 1
                     if (lastIndex < 0 || isOperator(contentResult[lastIndex])) {
+                        // Si no hay nada o el último era operador, añade el dígito como nuevo elemento.
                         contentResult.add(valueButton)
                     } else {
+                        // Si el último era un número, concatena el dígito.
                         val last = contentResult[lastIndex]
                         if (last == "0") {
                             contentResult[lastIndex] = valueButton
@@ -103,124 +136,67 @@ class CalculatorViewModel: ViewModel() {
                 }
             }
         }
-        showContent()
+        showContent() // Refresca la UI
     }
 
+    /**
+     * Realiza el cálculo matemático de la expresión almacenada en 'contentResult'.
+     */
     fun calculateResult() {
-        if (contentResult.isEmpty()) return
-
-        val last = contentResult.last()
-        if (isOperator(last) || last.endsWith(".")) {
-            contentResult.removeAt(contentResult.size - 1)
-        }
-
-
-        var tempList = contentResult.toMutableList()
-
-
-        var i = 0
-        while (i < tempList.size) {
-            val token = tempList[i]
-            if (token == "x" || token == "÷" || token == "%") {
-                val num1 = tempList[i - 1]
-                val num2 = tempList[i + 1]
-
-                val res = when (token) {
-                    "x" -> multiply(num1, num2)
-                    "÷" -> divide(num1, num2)
-                    "%" -> { // Operación módulo básica
-                        val n1 = num1.toDoubleOrNull() ?: 0.0
-                        val n2 = num2.toDoubleOrNull() ?: 0.0
-                        (n1 % n2).toString()
+        if (contentResult.size < 3) return
+        
+        val fullExpression = contentResult.joinToString(" ")
+        
+        var finalValue = 0.0
+        try {
+            var i = 0
+            if (contentResult.isNotEmpty()) {
+                finalValue = contentResult[0].toDoubleOrNull() ?: 0.0
+                i = 1
+                // Itera sobre la lista procesando pares de (operador, número).
+                while (i < contentResult.size - 1) {
+                    val op = contentResult[i]
+                    val nextVal = contentResult[i+1].toDoubleOrNull() ?: 0.0
+                    
+                    finalValue = when (op) {
+                        "+" -> model.add(finalValue, nextVal)
+                        "-" -> model.subtract(finalValue, nextVal)
+                        "x" -> model.multiply(finalValue, nextVal)
+                        "÷" -> if (nextVal != 0.0) model.divide(finalValue, nextVal) else Double.NaN
+                        "%" -> finalValue % nextVal
+                        else -> finalValue
                     }
-                    else -> "0"
+                    i += 2
                 }
-
-
-                if (res == "Error") {
-                    contentResult.clear()
-                    contentResult.add("Error")
-                    isCalculated = true
-                    showContent()
-                    return
-                }
-
-
-                tempList[i - 1] = res
-                tempList.removeAt(i)
-                tempList.removeAt(i)
-            } else {
-                i++
             }
-        }
-
-
-        i = 0
-        while (i < tempList.size) {
-            val token = tempList[i]
-            if (token == "+" || token == "-") {
-                val num1 = tempList[i - 1]
-                val num2 = tempList[i + 1]
-
-                val res = when (token) {
-                    "+" -> add(num1, num2)
-                    "-" -> subtract(num1, num2)
-                    else -> "0"
-                }
-
-                tempList[i - 1] = res
-                tempList.removeAt(i)
-                tempList.removeAt(i)
+            
+            // Formatea el resultado para quitar decimales innecesarios (ej. 4.0 -> 4).
+            val resultString = if (finalValue.isNaN()) {
+                "Error"
             } else {
-                i++
+                if (finalValue % 1.0 == 0.0) {
+                    finalValue.toLong().toString()
+                } else {
+                    finalValue.toString()
+                }
             }
-        }
-
-
-        var finalAnswer = tempList.first()
-
-
-        if (finalAnswer.endsWith(".0")) {
-            finalAnswer = finalAnswer.removeSuffix(".0")
-        }
-
-
-        val operacionHistorial = contentResult.joinToString("") + "=" + finalAnswer
-
-        com.utp.ioscalculator.history.HistoryRepository.addOperation(operacionHistorial)
-
-
-        contentResult.clear()
-        contentResult.add(finalAnswer)
-        isCalculated = true
-        showContent()
-    }
-
-    fun add(num1: String?, num2: String?): String {
-        val n1 = num1?.toDoubleOrNull() ?: 0.0
-        val n2 = num2?.toDoubleOrNull() ?: 0.0
-        return model.add(n1, n2).toString()
-    }
-
-    fun subtract(num1: String?, num2: String?): String {
-        val n1 = num1?.toDoubleOrNull() ?: 0.0
-        val n2 = num2?.toDoubleOrNull() ?: 0.0
-        return model.subtract(n1, n2).toString()
-    }
-
-    fun multiply(num1: String?, num2: String?): String {
-        val n1 = num1?.toDoubleOrNull() ?: 0.0
-        val n2 = num2?.toDoubleOrNull() ?: 0.0
-        return model.multiply(n1, n2).toString()
-    }
-
-    fun divide(num1: String?, num2: String?): String {
-        val n1 = num1?.toDoubleOrNull() ?: 0.0
-        val n2 = num2?.toDoubleOrNull() ?: 0.0
-        return if (n2 != 0.0) {
-            model.divide(n1, n2).toString()
-        } else {
-            "Error"
+            
+            // Crea la entrada para el historial y la guarda.
+            val historyEntry = "$fullExpression = $resultString".replace(".", ",")
+            expression.value = historyEntry
+            result.value = resultString.replace(".", ",")
+            
+            // Envía la operación al gestor de historial.
+            HistoryManager.addHistory(historyEntry)
+            
+            // Prepara la lista para continuar operando sobre el resultado.
+            contentResult.clear()
+            contentResult.add(resultString)
+            isCalculated = true
+            
+        } catch (e: Exception) {
+            result.value = "Error"
+            isCalculated = true
         }
     }
 }
